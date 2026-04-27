@@ -1,0 +1,80 @@
+# Zabbix AI Tool Configuration
+
+zabbix:
+  # Zabbix API Configuration
+  url: "http://localhost:8080/zabbix"
+  username: "Admin"
+  password: "zabbix"
+  
+  # Host groups to monitor
+  host_groups: []
+  
+  # Item keys to collect
+  item_keys:
+    - "system.cpu.load"
+    - "vm.memory.size"
+    - "net.if.in"
+    - "net.if.out"
+    - "vfs.fs.size"
+
+# AI Analysis Settings
+ai:
+  # Anomaly Detection
+  anomaly_detection:
+    enabled: true
+    method: "isolation_forest"  # Options: isolation_forest, zscore, mad
+    threshold: 0.05
+    window_size: 100
+  
+  # Correlation Analysis
+  correlation:
+    enabled: true
+    method: "pearson"  # Options: pearson, spearman, kendall
+    min_correlation: 0.7
+    lag_analysis: true
+  
+  # Data Analysis
+  analysis:
+    enabled: true
+    metrics:
+      - mean
+      - median
+      - std
+      - min
+      - max
+      - percentile_95
+      - trend
+
+# Data Settings
+data:
+  # Time range for historical data
+  history_period: 7d  # 7 days
+  update_interval: 300  # 5 minutes
+  
+  # Output settings
+  output_format: "json"  # json, csv
+  export_path: "./data/exports"
+
+# Grafana Integration
+grafana:
+  # API Server for serving AI analysis results to Grafana
+  api_server:
+    enabled: true
+    host: "0.0.0.0"
+    port: 5000
+    cors_enabled: true
+  
+  # Dashboard export path
+  dashboard_export_path: "./grafana/dashboards"
+  
+  # Zabbix data source configuration (for Grafana)
+  zabbix_datasource:
+    name: "Zabbix"
+    url: "http://localhost:8080/zabbix"
+    username: "Admin"
+    password: "zabbix"
+
+# Logging
+logging:
+  level: "INFO"
+  file: "./logs/zabbix_ai.log"

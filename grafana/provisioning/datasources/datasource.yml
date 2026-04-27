@@ -1,0 +1,25 @@
+apiVersion: 1
+
+datasources:
+  - name: ZabbixAI-JSON
+    type: grafana-simple-json-datasource
+    access: proxy
+    url: http://host.docker.internal:5000
+    isDefault: false
+    editable: true
+    jsonData:
+      tlsSkipVerify: true
+
+  - name: Zabbix
+    type: alexanderzobnin-zabbix-datasource
+    access: proxy
+    url: http://localhost:8080/zabbix
+    isDefault: true
+    editable: true
+    jsonData:
+      username: Admin
+      password: zabbix
+      trends: true
+      trendsFrom: "7d"
+      tlsSkipVerify: true
+

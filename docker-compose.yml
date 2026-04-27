@@ -1,0 +1,45 @@
+version: "3.8"
+
+services:
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: zabbix-ai-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+      - GF_SERVER_ROOT_URL=http://localhost:3000
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-storage:/var/lib/grafana
+    networks:
+      - zabbix-ai-network
+
+  api-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: zabbix-ai-api
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data/exports:/app/data/exports:ro
+      - ./config.yaml:/app/config.yaml:ro
+    networks:
+      - zabbix-ai-network
+    command: python api_server.py
+
+volumes:
+  grafana-storage:
+
+networks:
+  zabbix-ai-network:
+    driver: bridge
+
