@@ -1154,16 +1154,7 @@
       ],
       "title": "Memory Metrics",
       "type": "stat"
-    },
-    {
-      "datasource": "ZabbixAI-JSON",
-      "fieldConfig": {
-        "defaults": {
-          "color": {"mode": "thresholds"},
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {"color": "orange", "value": null}
-            ]
-          }
+    }
+  ],
+  "title": "Zabbix AI Dashboard"
+}
