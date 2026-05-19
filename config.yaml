@@ -8,6 +8,9 @@ zabbix:
   
   # Host groups to monitor
   host_groups: []
+  # Specific hosts to monitor by Zabbix host name
+  hosts:
+    - "localhost"
   
   # Item keys to collect
   item_keys:

@@ -160,6 +160,26 @@ class ZabbixClient:
     def get_host_groups(self) -> List[Dict]:
         """Get all host groups."""
         return self._call_api("hostgroup.get", {"output": "extend"}) or []
+
+    def get_host_group_ids_by_names(self, names: List[str]) -> List[int]:
+        """Get host group IDs by host group names."""
+        if not names:
+            return []
+        groups = self._call_api("hostgroup.get", {
+            "output": ["groupid", "name"],
+            "filter": {"name": names}
+        }) or []
+        return [int(group["groupid"]) for group in groups if "groupid" in group]
+
+    def get_host_ids_by_names(self, names: List[str]) -> List[int]:
+        """Get host IDs by Zabbix host names."""
+        if not names:
+            return []
+        hosts = self._call_api("host.get", {
+            "output": ["hostid", "name", "host"],
+            "filter": {"host": names}
+        }) or []
+        return [int(host["hostid"]) for host in hosts if "hostid" in host]
     
     def get_host_interfaces(self, host_id: int) -> List[Dict]:
         """Get interfaces for a host."""

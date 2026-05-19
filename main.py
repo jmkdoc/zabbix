@@ -76,6 +76,27 @@ class ZabbixAITool:
             ]
         )
     
+    def _resolve_host_ids(self) -> list:
+        """Resolve host IDs from configured host names and host groups."""
+        zabbix_config = self.config.get('zabbix', {})
+        host_names = zabbix_config.get('hosts', []) or []
+        group_names = zabbix_config.get('host_groups', []) or []
+
+        host_ids = set()
+
+        if host_names:
+            self.logger.info(f"Resolving configured hosts: {host_names}")
+            host_ids.update(self.zabbix_client.get_host_ids_by_names(host_names))
+
+        if group_names:
+            self.logger.info(f"Resolving hosts from groups: {group_names}")
+            group_ids = self.zabbix_client.get_host_group_ids_by_names(group_names)
+            if group_ids:
+                hosts = self.zabbix_client.get_hosts(group_ids)
+                host_ids.update(int(host['hostid']) for host in hosts if 'hostid' in host)
+
+        return list(host_ids)
+
     def run_analysis(self):
         """Run complete AI analysis on Zabbix data."""
         self.logger.info("Starting Zabbix AI Analysis...")
@@ -86,8 +107,16 @@ class ZabbixAITool:
             connected = self.zabbix_client.connect()
             
             if connected:
+                self.logger.info("Resolving hosts to monitor...")
+                host_ids = self._resolve_host_ids()
+                if host_ids:
+                    self.logger.info(f"Monitoring configured hosts by ID: {host_ids}")
+                else:
+                    self.logger.info("No specific hosts configured; monitoring all hosts.")
+
                 self.logger.info("Fetching comprehensive data from Zabbix...")
                 all_data = self.zabbix_client.get_all_data(
+                    host_ids=host_ids if host_ids else None,
                     period=self.config['data']['history_period']
                 )
                 self.zabbix_client.disconnect()
@@ -301,36 +330,47 @@ class ZabbixAITool:
         import numpy as np
         from datetime import datetime, timedelta
         
-        # Generate time series
-        timestamps = pd.date_range(end=datetime.now(), periods=500, freq='5min')
+        # Generate time series - convert to list to get individual datetime values
+        timestamps = pd.date_range(end=datetime.now(), periods=500, freq='5min').tolist()
         
         np.random.seed(42)
         
-        # CPU metrics
-        cpu_data = {
-            'timestamp': timestamps,
-            'item_key': 'system.cpu.load',
-            'value': np.random.randn(500) * 10 + 50,
-            'value_type': 0
-        }
+        # Create individual records for numeric data (expand arrays into separate records)
+        cpu_values = np.random.randn(500) * 10 + 50
+        memory_values = np.random.randn(500) * 100 + 8000
+        net_in_values = np.random.randn(500) * 1000 + 5000
         
-        # Memory metrics
-        memory_data = {
-            'timestamp': timestamps,
-            'item_key': 'vm.memory.size',
-            'value': np.random.randn(500) * 100 + 8000,
-            'value_type': 0
-        }
+        # Build list of individual records for numeric data
+        numeric_records = []
+        for i, ts in enumerate(timestamps):
+            numeric_records.extend([
+                {
+                    'timestamp': ts,
+                    'clock': int(ts.timestamp()),
+                    'itemid': 1,
+                    'item_key': 'system.cpu.load',
+                    'value': float(cpu_values[i]),
+                    'value_type': 0
+                },
+                {
+                    'timestamp': ts,
+                    'clock': int(ts.timestamp()),
+                    'itemid': 2,
+                    'item_key': 'vm.memory.size',
+                    'value': float(memory_values[i]),
+                    'value_type': 0
+                },
+                {
+                    'timestamp': ts,
+                    'clock': int(ts.timestamp()),
+                    'itemid': 4,
+                    'item_key': 'net.if.in',
+                    'value': float(net_in_values[i]),
+                    'value_type': 0
+                }
+            ])
         
-        # Network metrics
-        net_in_data = {
-            'timestamp': timestamps,
-            'item_key': 'net.if.in',
-            'value': np.random.randn(500) * 1000 + 5000,
-            'value_type': 0
-        }
-        
-        # Log data
+        # Log data - individual records
         log_data = []
         log_messages = [
             "INFO: Application started successfully",
@@ -344,6 +384,7 @@ class ZabbixAITool:
             log_data.append({
                 'clock': int(ts.timestamp()),
                 'timestamp': ts,
+                'itemid': 10,
                 'item_key': 'log[/var/log/syslog]',
                 'value': log_messages[i % len(log_messages)],
                 'severity': i % 5,
@@ -381,41 +422,68 @@ class ZabbixAITool:
             ],
             'events': [{'eventid': 1, 'name': 'Problem', 'severity': 3}],
             'history': {
-                'numeric_float': [
-                    dict(cpu_data, itemid=1),
-                    dict(memory_data, itemid=2),
-                    dict(net_in_data, itemid=4)
-                ],
+                'numeric_float': numeric_records,
                 'log': log_data
             }
         }
     
     def _save_results(self, results: dict):
         """Save analysis results to files."""
-        output_path = Path(self.config['data']['export_path'])
-        output_path.mkdir(parents=True, exist_ok=True)
-        
-        # Save full results
-        with open(output_path / 'complete_analysis.json', 'w') as f:
-            json.dump(results, f, indent=2, default=str)
-        
-        # Save summary
-        with open(output_path / 'summary.json', 'w') as f:
-            summary = {
-                'timestamp': datetime.now().isoformat(),
-                'data_types_processed': list(results.keys()),
-                'numeric_stats': results.get('numeric', {}).get('statistics', {}),
-                'anomaly_count': sum(
-                    len(r.get('anomalies', {}).get(k, {}).get('anomalies', []))
-                    for k, r in [('overall', results.get('numeric', {}))]
-                ),
-                'log_anomalies': results.get('logs', {}).get('log_anomalies', {}),
-                'database_items': results.get('database', {}).get('database_items_count', 0),
-                'problems': results.get('events', {}).get('problem_count', 0)
-            }
-            json.dump(summary, f, indent=2, default=str)
-        
-        self.logger.info(f"Results saved to {output_path}")
+        try:
+            output_path = Path(self.config['data']['export_path'])
+            # Create directory with proper permissions
+            output_path.mkdir(parents=True, exist_ok=True, mode=0o755)
+            
+            # Save full results
+            complete_file = output_path / 'complete_analysis.json'
+            with open(complete_file, 'w') as f:
+                json.dump(results, f, indent=2, default=str)
+            self.logger.info(f"Saved complete analysis to {complete_file}")
+            
+            # Save summary
+            summary_file = output_path / 'summary.json'
+            with open(summary_file, 'w') as f:
+                summary = {
+                    'timestamp': datetime.now().isoformat(),
+                    'data_types_processed': list(results.keys()),
+                    'numeric_stats': results.get('numeric', {}).get('statistics', {}),
+                    'anomaly_count': sum(
+                        len(r.get('anomalies', {}).get(k, {}).get('anomalies', []))
+                        for k, r in [('overall', results.get('numeric', {}))]
+                    ),
+                    'log_anomalies': results.get('logs', {}).get('log_anomalies', {}),
+                    'database_items': results.get('database', {}).get('database_items_count', 0),
+                    'problems': results.get('events', {}).get('problem_count', 0)
+                }
+                json.dump(summary, f, indent=2, default=str)
+            self.logger.info(f"Saved summary to {summary_file}")
+            
+            self.logger.info(f"Results saved to {output_path}")
+        except PermissionError as e:
+            self.logger.error(f"Permission denied when saving results: {e}")
+            self.logger.warning("Attempting to save to current directory instead")
+            try:
+                with open('complete_analysis.json', 'w') as f:
+                    json.dump(results, f, indent=2, default=str)
+                with open('summary.json', 'w') as f:
+                    summary = {
+                        'timestamp': datetime.now().isoformat(),
+                        'data_types_processed': list(results.keys()),
+                        'numeric_stats': results.get('numeric', {}).get('statistics', {}),
+                        'anomaly_count': sum(
+                            len(r.get('anomalies', {}).get(k, {}).get('anomalies', []))
+                            for k, r in [('overall', results.get('numeric', {}))]
+                        ),
+                        'log_anomalies': results.get('logs', {}).get('log_anomalies', {}),
+                        'database_items': results.get('database', {}).get('database_items_count', 0),
+                        'problems': results.get('events', {}).get('problem_count', 0)
+                    }
+                    json.dump(summary, f, indent=2, default=str)
+                self.logger.info("Results saved to current directory")
+            except Exception as fallback_error:
+                self.logger.error(f"Failed to save results: {fallback_error}")
+        except Exception as e:
+            self.logger.error(f"Error saving results: {e}")
     
     def _print_summary(self, results: dict):
         """Print analysis summary."""

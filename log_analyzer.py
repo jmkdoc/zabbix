@@ -211,7 +211,7 @@ class LogAnalyzer:
             return {}
         
         # Group by hour
-        df['hour'] = df['timestamp'].dt.floor('H')
+        df['hour'] = df['timestamp'].dt.floor('h')
         hourly_counts = df.groupby('hour').size()
         
         return {
@@ -298,7 +298,7 @@ class LogAnalyzer:
             return []
         
         # Group by hour
-        df['hour'] = df['timestamp'].dt.floor('H')
+        df['hour'] = df['timestamp'].dt.floor('h')
         hourly_severity = df.groupby('hour')['severity'].mean()
         
         spikes = []

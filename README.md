@@ -76,6 +76,7 @@ pip install -r requirements.txt
 Edit `config.yaml` to configure:
 
 - **Zabbix Connection**: URL, username, password
+- **Host Selection**: `hosts` and/or `host_groups` to restrict monitoring to local hosts or host groups
 - **AI Settings**: Anomaly detection method, correlation thresholds
 - **Data Settings**: History period, update interval, export paths
 

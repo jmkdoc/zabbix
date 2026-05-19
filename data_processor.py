@@ -27,10 +27,24 @@ class DataProcessor:
         # Convert to DataFrame
         df = pd.DataFrame(data)
         
-        # Convert timestamp
+        # Convert timestamp - handle both 'clock' (Unix timestamp) and 'timestamp' (datetime) formats
         if 'clock' in df.columns:
             df['timestamp'] = pd.to_datetime(df['clock'], unit='s')
-            df = df.sort_values('timestamp')
+        elif 'timestamp' in df.columns:
+            # Ensure timestamp column is datetime type (safe to call multiple times)
+            try:
+                df['timestamp'] = pd.to_datetime(df['timestamp'])
+            except (TypeError, ValueError) as e:
+                self.logger.warning(f"Could not convert timestamp column to datetime: {e}")
+                # Try inferring the format
+                try:
+                    df['timestamp'] = pd.to_datetime(df['timestamp'], infer_datetime_format=True)
+                except Exception:
+                    self.logger.error("Failed to parse timestamp column")
+        
+        # Sort by timestamp if it exists
+        if 'timestamp' in df.columns:
+            df = df.sort_values('timestamp').reset_index(drop=True)
         
         # Convert value to numeric
         if 'value' in df.columns:
@@ -45,6 +59,9 @@ class DataProcessor:
             return df
         
         self.logger.info("Processing data...")
+        
+        # Convert object columns that contain unhashable types (like DatetimeIndex)
+        df = self._convert_unhashable_columns(df)
         
         # Remove duplicates
         df = df.drop_duplicates()
@@ -61,13 +78,31 @@ class DataProcessor:
         self.logger.info(f"Processed data: {len(df)} records")
         return df
     
+    def _convert_unhashable_columns(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Convert columns with unhashable types to hashable types."""
+        for col in df.columns:
+            try:
+                # Check if column contains unhashable types (like DatetimeIndex)
+                if df[col].dtype == 'object':
+                    # Test first few non-null values
+                    for val in df[col]:
+                        if val is not None:
+                            hash(val)
+                            break  # If hashable, column is fine
+            except TypeError:
+                # Column contains unhashable types, convert to string
+                self.logger.warning(f"Column '{col}' contains unhashable types, converting to string")
+                df[col] = df[col].astype(str)
+        
+        return df
+    
     def _handle_missing_values(self, df: pd.DataFrame) -> pd.DataFrame:
         """Handle missing values in the data."""
         if 'value' not in df.columns:
             return df
         
-        # Forward fill then backward fill
-        df['value'] = df['value'].fillna(method='ffill').fillna(method='bfill')
+        # Forward fill then backward fill (using modern pandas API)
+        df['value'] = df['value'].ffill().bfill()
         
         # If still NaN, fill with median
         if df['value'].isna().any():
@@ -98,19 +133,37 @@ class DataProcessor:
             return df
         
         try:
+            # Make a copy to avoid modifying original
+            df = df.copy()
+            
+            # Ensure timestamp is datetime
+            df['timestamp'] = pd.to_datetime(df['timestamp'])
+            
             # Set timestamp as index
             df = df.set_index('timestamp')
             
+            # Check if index is valid for resampling
+            if not isinstance(df.index, pd.DatetimeIndex):
+                self.logger.warning("Timestamp index is not DatetimeIndex, skipping resampling")
+                df = df.reset_index()
+                return df
+            
             # Resample numeric columns
             numeric_cols = df.select_dtypes(include=[np.number]).columns
+            if len(numeric_cols) == 0:
+                df = df.reset_index()
+                return df
+            
             df = df[numeric_cols].resample(freq).mean()
             
             # Reset index
             df = df.reset_index()
             
-            self.logger.info(f"Resampled data to {freq} intervals")
+            self.logger.info(f"Resampled data to {freq} intervals, resulting in {len(df)} records")
         except Exception as e:
-            self.logger.warning(f"Resampling failed: {e}")
+            self.logger.warning(f"Resampling failed ({type(e).__name__}: {e}), continuing without resampling")
+            if 'timestamp' in df.columns:
+                df = df.reset_index(drop=True) if isinstance(df.index, pd.DatetimeIndex) else df
         
         return df
     
@@ -203,13 +256,28 @@ class DataProcessor:
         if 'timestamp' not in df.columns or df.empty:
             return df
         
-        df = df.set_index('timestamp')
-        
-        # Aggregate numeric columns
-        numeric_cols = df.select_dtypes(include=[np.number]).columns
-        aggregated = df[numeric_cols].resample(period).agg(['mean', 'max', 'min'])
-        
-        return aggregated.reset_index()
+        try:
+            df = df.copy()
+            
+            # Ensure timestamp is datetime
+            df['timestamp'] = pd.to_datetime(df['timestamp'])
+            df = df.set_index('timestamp')
+            
+            # Check if index is valid for resampling
+            if not isinstance(df.index, pd.DatetimeIndex):
+                self.logger.warning("Timestamp index is not DatetimeIndex, cannot aggregate")
+                return df.reset_index()
+            
+            # Aggregate numeric columns
+            numeric_cols = df.select_dtypes(include=[np.number]).columns
+            if len(numeric_cols) == 0:
+                return df.reset_index()
+            
+            aggregated = df[numeric_cols].resample(period).agg(['mean', 'max', 'min'])
+            return aggregated.reset_index()
+        except Exception as e:
+            self.logger.warning(f"Aggregation failed ({type(e).__name__}: {e}), returning original data")
+            return df
     
     def calculate_rolling_stats(self, df: pd.DataFrame, window: int = 10) -> pd.DataFrame:
         """Calculate rolling statistics."""
